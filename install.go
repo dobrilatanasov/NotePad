@@ -105,7 +105,11 @@ func install(quiet bool) bool {
 	regString(keyOpenWith, "NotePad.Page", "")
 	call(pSHChangeNotify, 0x08000000, 0, 0, 0) // SHCNE_ASSOCCHANGED
 
-	os.MkdirAll(notebookDir(), 0o755)
+	if err := ensureNotebook(); err != nil && !quiet {
+		if unblockNotebook(0, target, err) == nil {
+			app.warnedBlocked = false
+		}
+	}
 	if !quiet {
 		messageBox(0, "NotePad is installed.\n\n"+
 			"To open .txt files in NotePad with a double-click: right-click any .txt file, "+

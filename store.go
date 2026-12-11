@@ -364,13 +364,14 @@ func recycle(path string) bool {
 // ---------- settings ----------
 
 type settings struct {
-	Theme   int
-	ZoomNum int
-	ZoomDen int
-	Last    string
-	X, Y    int
-	W, H    int
-	Asked   bool // install question already answered
+	Theme    int
+	ZoomNum  int
+	ZoomDen  int
+	Last     string
+	X, Y     int
+	W, H     int
+	Asked    bool // install question already answered
+	Welcomed bool // the Welcome page was written once
 }
 
 func loadSettings() settings {
@@ -407,6 +408,8 @@ func loadSettings() settings {
 			s.H = n
 		case "asked":
 			s.Asked = n == 1
+		case "welcomed":
+			s.Welcomed = n == 1
 		}
 	}
 	return s
@@ -415,12 +418,14 @@ func loadSettings() settings {
 func (s settings) save() {
 	p := settingsPath()
 	os.MkdirAll(filepath.Dir(p), 0o755)
-	asked := 0
-	if s.Asked {
-		asked = 1
+	b := func(v bool) int {
+		if v {
+			return 1
+		}
+		return 0
 	}
-	out := fmt.Sprintf("theme=%d\r\nzoom=%d/%d\r\nlast=%s\r\nx=%d\r\ny=%d\r\nw=%d\r\nh=%d\r\nasked=%d\r\n",
-		s.Theme, s.ZoomNum, s.ZoomDen, s.Last, s.X, s.Y, s.W, s.H, asked)
+	out := fmt.Sprintf("theme=%d\r\nzoom=%d/%d\r\nlast=%s\r\nx=%d\r\ny=%d\r\nw=%d\r\nh=%d\r\nasked=%d\r\nwelcomed=%d\r\n",
+		s.Theme, s.ZoomNum, s.ZoomDen, s.Last, s.X, s.Y, s.W, s.H, b(s.Asked), b(s.Welcomed))
 	os.WriteFile(p, []byte(out), 0o644)
 }
 

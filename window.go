@@ -535,7 +535,10 @@ func (w *pageWin) save() {
 		call(pSetTimer, w.hwnd, timerSave, 3000, 0) // try again
 		if !w.external && !app.warnedBlocked {
 			app.warnedBlocked = true // explain once, not on every retry
-			blockedWarning(w.hwnd, err)
+			if unblockNotebook(w.hwnd, selfExe(), err) == nil {
+				app.warnedBlocked = false
+				call(pSetTimer, w.hwnd, timerSave, 200, 0) // save right away
+			}
 		}
 		return
 	}

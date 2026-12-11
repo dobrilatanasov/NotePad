@@ -94,3 +94,32 @@ func TestPinnedFirst(t *testing.T) {
 		t.Error("pin did not follow the rename")
 	}
 }
+
+func TestSettingsRoundTripAndBOM(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("NOTEPAD_HOME", dir)
+	s := loadSettings()
+	s.Theme, s.Welcomed, s.Asked = 2, true, true
+	s.save()
+	if got := loadSettings(); got.Theme != 2 || !got.Welcomed || !got.Asked {
+		t.Fatalf("round trip: %+v", got)
+	}
+	// edited in Windows Notepad: saved with a BOM
+	os.WriteFile(settingsPath(), []byte("\xEF\xBB\xBFtheme=1\r\n"), 0o644)
+	if got := loadSettings(); got.Theme != 1 || got.Welcomed {
+		t.Fatalf("BOM: %+v", got)
+	}
+}
+
+func TestEnsureNotebookReportsBlockedFolder(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "afile")
+	os.WriteFile(file, nil, 0o644)
+	t.Setenv("NOTEPAD_HOME", filepath.Join(file, "nb")) // can't be created
+	if ensureNotebook() == nil {
+		t.Fatal("expected an error")
+	}
+	t.Setenv("NOTEPAD_HOME", t.TempDir())
+	if err := ensureNotebook(); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -16,6 +16,12 @@ adds itself to the Start menu, the desktop, and the "Open with" list for `.txt`
 files. No administrator rights are needed. Choose **No** to run it from where
 it is instead.
 
+If Windows Security's **Controlled folder access** (ransomware protection) is
+on, it blocks new apps from writing into Documents. NotePad notices and offers
+to add itself to the allowed apps. Windows asks for administrator permission
+once, and protection stays on for everything else. If you'd rather do it
+yourself, NotePad opens Windows Security and shows where to click.
+
 > Windows SmartScreen may warn about an unknown publisher the first time,
 > because the app isn't code-signed. Choose **More info → Run anyway**.
 
