@@ -99,17 +99,15 @@ func install(quiet bool) bool {
 	regDword(keyUninstall, "NoRepair", 1)
 
 	regString(keyProgID, "", "Text page")
-	regString(keyProgID+`\DefaultIcon`, "", target+",0")
+	regString(keyProgID+`\DefaultIcon`, "", target+",-2") // the light page icon
 	regString(keyProgID+`\shell\open`, "FriendlyAppName", "NotePad")
 	regString(keyProgID+`\shell\open\command`, "", q+` "%1"`)
 	regString(keyOpenWith, "NotePad.Page", "")
 	call(pSHChangeNotify, 0x08000000, 0, 0, 0) // SHCNE_ASSOCCHANGED
 
-	if err := ensureNotebook(); err != nil && !quiet {
-		if unblockNotebook(0, target, err) == nil {
-			app.warnedBlocked = false
-		}
-	}
+	// The notebook folder is checked by the installed copy when it starts:
+	// Controlled folder access judges each .exe by its path, so a check
+	// from this (not yet allowed) copy would ask needlessly.
 	if !quiet {
 		messageBox(0, "NotePad is installed.\n\n"+
 			"To open .txt files in NotePad with a double-click: right-click any .txt file, "+

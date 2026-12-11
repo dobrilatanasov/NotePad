@@ -17,27 +17,80 @@ import (
 	"sort"
 )
 
-func main() {
-	big := drawIcon(1024)
-	var icons [][]byte
-	sizes := []int{256, 64, 48, 32, 24, 16}
-	for _, s := range sizes {
-		var b bytes.Buffer
-		png.Encode(&b, shrink(big, s))
-		icons = append(icons, b.Bytes())
-	}
+type palette struct {
+	bg, edge, line, cursor color.RGBA
+}
 
-	// .ico file, handy for previews
+var (
+	// the app: a dark page with beige lines and a green cursor
+	appIcon = palette{
+		bg:     color.RGBA{0x1d, 0x1c, 0x1a, 255},
+		edge:   color.RGBA{0x1d, 0x1c, 0x1a, 255},
+		line:   color.RGBA{0xd6, 0xcb, 0xb3, 255},
+		cursor: color.RGBA{0x5d, 0xff, 0x8a, 255},
+	}
+	// .txt files: the same drawing on warm paper, with a thin edge so it
+	// stands out on Explorer's white background
+	fileIcon = palette{
+		bg:     color.RGBA{0xf6, 0xf2, 0xe8, 255},
+		edge:   color.RGBA{0xc9, 0xc1, 0xae, 255},
+		line:   color.RGBA{0x4a, 0x46, 0x3e, 255},
+		cursor: color.RGBA{0x1f, 0xa8, 0x52, 255},
+	}
+)
+
+var sizes = []int{256, 64, 48, 32, 24, 16}
+
+func main() {
+	le := binary.LittleEndian
+	os.MkdirAll("build", 0o755)
+	var res []resource
+	for g, p := range []palette{appIcon, fileIcon} {
+		big := drawIcon(1024, p)
+		var icons [][]byte
+		for _, s := range sizes {
+			var b bytes.Buffer
+			png.Encode(&b, shrink(big, s))
+			icons = append(icons, b.Bytes())
+		}
+		name := []string{"NotePad", "NotePad-file"}[g]
+		must(os.WriteFile("build/"+name+".ico", icoFile(icons), 0o644))
+		var prev bytes.Buffer
+		png.Encode(&prev, shrink(big, 256))
+		must(os.WriteFile("build/"+name+"-preview.png", prev.Bytes(), 0o644))
+
+		// RT_ICON (3) images, then RT_GROUP_ICON (14) id 1 = app, id 2 = files
+		first := g*len(sizes) + 1
+		var grp bytes.Buffer
+		binary.Write(&grp, le, [3]uint16{0, 1, uint16(len(sizes))})
+		for i, s := range sizes {
+			grp.Write([]byte{dim(s), dim(s), 0, 0})
+			binary.Write(&grp, le, [2]uint16{1, 32})
+			binary.Write(&grp, le, uint32(len(icons[i])))
+			binary.Write(&grp, le, uint16(first+i))
+			res = append(res, resource{3, uint16(first + i), icons[i]})
+		}
+		res = append(res, resource{14, uint16(g + 1), grp.Bytes()})
+	}
+	res = append(res, resource{24, 1, []byte(manifest)})
+	must(os.WriteFile("rsrc_windows_amd64.syso", coff(res), 0o644))
+	log.Println("wrote rsrc_windows_amd64.syso and the icons in build/")
+}
+
+func dim(s int) byte {
+	if s == 256 {
+		return 0
+	}
+	return byte(s)
+}
+
+func icoFile(icons [][]byte) []byte {
 	var ico bytes.Buffer
 	le := binary.LittleEndian
 	binary.Write(&ico, le, [3]uint16{0, 1, uint16(len(sizes))})
 	off := 6 + 16*len(sizes)
 	for i, s := range sizes {
-		d := byte(s)
-		if s == 256 {
-			d = 0
-		}
-		ico.Write([]byte{d, d, 0, 0})
+		ico.Write([]byte{dim(s), dim(s), 0, 0})
 		binary.Write(&ico, le, [2]uint16{1, 32})
 		binary.Write(&ico, le, [2]uint32{uint32(len(icons[i])), uint32(off)})
 		off += len(icons[i])
@@ -45,31 +98,7 @@ func main() {
 	for _, b := range icons {
 		ico.Write(b)
 	}
-	os.MkdirAll("build", 0o755)
-	must(os.WriteFile("build/NotePad.ico", ico.Bytes(), 0o644))
-	var prev bytes.Buffer
-	png.Encode(&prev, shrink(big, 256))
-	must(os.WriteFile("build/icon-preview.png", prev.Bytes(), 0o644))
-
-	// resources: RT_ICON (3) ids 1..n, RT_GROUP_ICON (14) id 1, RT_MANIFEST (24) id 1
-	var res []resource
-	var grp bytes.Buffer
-	binary.Write(&grp, le, [3]uint16{0, 1, uint16(len(sizes))})
-	for i, s := range sizes {
-		d := byte(s)
-		if s == 256 {
-			d = 0
-		}
-		grp.Write([]byte{d, d, 0, 0})
-		binary.Write(&grp, le, [2]uint16{1, 32})
-		binary.Write(&grp, le, uint32(len(icons[i])))
-		binary.Write(&grp, le, uint16(i+1))
-		res = append(res, resource{3, uint16(i + 1), icons[i]})
-	}
-	res = append(res, resource{14, 1, grp.Bytes()})
-	res = append(res, resource{24, 1, []byte(manifest)})
-	must(os.WriteFile("rsrc_windows_amd64.syso", coff(res), 0o644))
-	log.Println("wrote rsrc_windows_amd64.syso and build/NotePad.ico")
+	return ico.Bytes()
 }
 
 func must(err error) {
@@ -78,30 +107,26 @@ func must(err error) {
 	}
 }
 
-// ---------- the icon: a dark page with beige lines and a green cursor ----------
-
-func drawIcon(n int) *image.RGBA {
+func drawIcon(n int, p palette) *image.RGBA {
 	img := image.NewRGBA(image.Rect(0, 0, n, n))
 	f := float64(n) / 256
-	bg := color.RGBA{0x1d, 0x1c, 0x1a, 255}
-	beige := color.RGBA{0xd6, 0xcb, 0xb3, 255}
-	green := color.RGBA{0x5d, 0xff, 0x8a, 255}
 	for y := 0; y < n; y++ {
 		for x := 0; x < n; x++ {
 			px, py := (float64(x)+0.5)/f, (float64(y)+0.5)/f
 			if !inRound(px, py, 12, 12, 244, 244, 52) {
 				continue
 			}
-			c := bg
+			c := p.edge
+			if inRound(px, py, 18, 18, 238, 238, 46) {
+				c = p.bg
+			}
 			switch {
-			case inCapsule(px, py, 60, 84, 196, 18):
-				c = beige
-			case inCapsule(px, py, 60, 128, 166, 18):
-				c = beige
-			case inCapsule(px, py, 60, 172, 118, 18):
-				c = beige
+			case inCapsule(px, py, 60, 84, 196, 18),
+				inCapsule(px, py, 60, 128, 166, 18),
+				inCapsule(px, py, 60, 172, 118, 18):
+				c = p.line
 			case px >= 140 && px <= 160 && py >= 150 && py <= 194:
-				c = green
+				c = p.cursor
 			}
 			img.SetRGBA(x, y, c)
 		}
