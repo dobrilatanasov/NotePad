@@ -46,6 +46,7 @@ type pageWin struct {
 	eol      string
 	readOnly bool
 	dirty    bool
+	saveErr  error // last failed save, nil when saved
 	loading  bool
 	modTime  time.Time
 	status   string
@@ -529,10 +530,16 @@ func (w *pageWin) save() {
 	}
 	enc, err := writeText(target, text, w.enc, w.eol)
 	if err != nil {
+		w.saveErr = err
 		w.setStatus("not saved — " + shortErr(err))
 		call(pSetTimer, w.hwnd, timerSave, 3000, 0) // try again
+		if !w.external && !app.warnedBlocked {
+			app.warnedBlocked = true // explain once, not on every retry
+			blockedWarning(w.hwnd, err)
+		}
 		return
 	}
+	w.saveErr = nil
 	created := w.path == ""
 	renamed := w.path != target
 	w.path, w.enc, w.dirty = target, enc, false
@@ -687,6 +694,15 @@ func (w *pageWin) handleKey(m *MSG) bool {
 
 func (w *pageWin) close() {
 	w.save()
+	if w.dirty && w.saveErr != nil {
+		// never throw away text that only exists in this window
+		if messageBox(w.hwnd, "This page couldn't be saved:\n"+w.saveErr.Error()+
+			"\n\nClose it anyway and lose what's on it?\n\n"+
+			"Choose No to keep the window open. Ctrl+Shift+C copies the whole page.",
+			"NotePad", MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2) != IDYES {
+			return
+		}
+	}
 	if w.path != "" {
 		app.set.Last = w.path
 	}

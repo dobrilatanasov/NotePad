@@ -46,6 +46,20 @@ func settingsPath() string {
 	return filepath.Join(dir, "NotePad", "settings.ini")
 }
 
+// ensureNotebook creates the notebook folder and checks that a file can be
+// written in it (Controlled folder access can block both).
+func ensureNotebook() error {
+	dir := notebookDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	probe := filepath.Join(dir, ".np-write-test")
+	if err := os.WriteFile(probe, nil, 0o644); err != nil {
+		return err
+	}
+	return os.Remove(probe)
+}
+
 func pinsPath() string { return filepath.Join(notebookDir(), ".pins") }
 
 func samePath(a, b string) bool {

@@ -27,6 +27,8 @@ type appState struct {
 	active     *pageWin
 	set        settings
 	ipc        uintptr
+
+	warnedBlocked bool // the "folder is blocked" message was shown
 }
 
 var app appState
@@ -79,7 +81,7 @@ func main() {
 	_, noSettings := os.Stat(settingsPath())
 	app.set = loadSettings()
 	loadFonts()
-	os.MkdirAll(notebookDir(), 0o755)
+	notebookErr := ensureNotebook()
 	registerClasses()
 	app.ipc = call(pCreateWindowExW, 0, uintptr(unsafe.Pointer(u16(classIPC))), 0, 0, 0, 0, 0, 0, HWND_MESSAGE, 0, app.hinst, 0)
 
@@ -88,7 +90,7 @@ func main() {
 		for _, p := range paths {
 			app.openWindow(p, app.active)
 		}
-	case noSettings != nil && len(listPages()) == 0:
+	case noSettings != nil && notebookErr == nil && len(listPages()) == 0:
 		// very first start: leave a short welcome page in the notebook
 		p := filepath.Join(notebookDir(), time.Now().Format("2006-01-02")+" Welcome.txt")
 		writeText(p, toCRLF(welcomeText), encUTF8, "\r\n")
@@ -103,7 +105,25 @@ func main() {
 	if len(app.wins) == 0 {
 		app.openWindow("", nil)
 	}
+	if notebookErr != nil {
+		app.warnedBlocked = true
+		blockedWarning(app.active.hwnd, notebookErr)
+	}
 	loop()
+}
+
+// blockedWarning explains why pages can't be saved in the notebook folder.
+// The usual cause is Windows Security's Controlled folder access, which
+// only the user can change, so NotePad says how instead of failing quietly.
+func blockedWarning(owner uintptr, err error) {
+	exe, _ := os.Executable()
+	messageBox(owner, "NotePad can't save pages in "+notebookDir()+".\n("+err.Error()+")\n\n"+
+		"Windows Security's Controlled folder access is probably blocking it. To allow NotePad:\n\n"+
+		"Windows Security → Virus & threat protection → Manage ransomware protection → "+
+		"Allow an app through Controlled folder access → Add an allowed app → Browse all apps, and choose:\n\n"+
+		exe+"\n\nUntil then, pages you write here are not saved. Keep the window open, "+
+		"or copy the text with Ctrl+Shift+C.",
+		"NotePad", MB_OK|MB_ICONWARNING)
 }
 
 func loop() {
